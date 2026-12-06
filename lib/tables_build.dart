@@ -49,7 +49,18 @@ TextStyle _lbl(double size, FontWeight w, Color c) => TextStyle(
 
 // ---------------- tabel rekomendasi (0.01 – 10.00) ----------------
 
-List<TblCol> mainCols(Palette p) => [
+/// Nilai USD baris = pips × lot × 10 (satuan asli mesin; Rupiah = USD × kurs).
+double rowRiskUsd(RowData r) => r.sl * r.lot * 10;
+double rowTargetUsd(RowData r) => r.tp * r.lot * 10;
+
+/// Angka USD 2 desimal gaya id-ID TANPA simbol (simbol ada di judul kolom).
+String usdPlain(double v) => usd(v).replaceFirst('\$', '');
+
+/// Judul kolom uang: "RISIKO (RP)" atau "RISIKO (USD)".
+String moneyColTitle(String base, String cur) =>
+    '$base (${cur == 'USD' ? 'USD' : 'RP'})';
+
+List<TblCol> mainCols(Palette p, {String cur = 'IDR'}) => [
   TblCol(
     72,
     _cell(
@@ -77,7 +88,10 @@ List<TblCol> mainCols(Palette p) => [
   TblCol(
     126,
     _cell(
-      Text('RISIKO (RP)', style: _lbl(10.5, FontWeight.w500, p.muted)),
+      Text(
+        moneyColTitle('RISIKO', cur),
+        style: _lbl(10.5, FontWeight.w500, p.muted),
+      ),
       right: true,
       bg: p.surface1,
     ),
@@ -85,7 +99,10 @@ List<TblCol> mainCols(Palette p) => [
   TblCol(
     126,
     _cell(
-      Text('TARGET (RP)', style: _lbl(10.5, FontWeight.w500, p.muted)),
+      Text(
+        moneyColTitle('TARGET', cur),
+        style: _lbl(10.5, FontWeight.w500, p.muted),
+      ),
       right: true,
       bg: p.surface1,
     ),
@@ -109,8 +126,10 @@ class MainRowSpec {
 }
 
 /// Hitung specs sekali per perubahan data (dipanggil via cache identitas).
-List<MainRowSpec> mainRowSpecs(CalcResult c) {
+/// [cur] 'USD' = kolom risiko/target dalam USD, selainnya Rupiah.
+List<MainRowSpec> mainRowSpecs(CalcResult c, {String cur = 'IDR'}) {
   final out = <MainRowSpec>[];
+  final inUsd = cur == 'USD';
   for (final r in c.rows) {
     final pick = c.pick >= 0 && identical(r, c.rows[c.pick]);
     final tight = r.sl < 10;
@@ -121,8 +140,8 @@ List<MainRowSpec> mainRowSpecs(CalcResult c) {
         tight,
         one(r.sl),
         one(r.tp),
-        groupInt(r.r),
-        groupInt(r.t),
+        inUsd ? usdPlain(rowRiskUsd(r)) : groupInt(r.r),
+        inUsd ? usdPlain(rowTargetUsd(r)) : groupInt(r.t),
       ),
     );
   }
@@ -210,7 +229,15 @@ CellBuilder mainCellBuilder(List<MainRowSpec> specs, Palette p) {
 
 // ---------------- matriks SL pips per lot × % risiko ----------------
 
-List<TblCol> matrixCols(MatrixResult m, double bal, Palette p) {
+/// [cur] 'USD' (+ [kurs] valid) = subjudul nominal per % dalam USD.
+List<TblCol> matrixCols(
+  MatrixResult m,
+  double bal,
+  Palette p, {
+  String cur = 'IDR',
+  double? kurs,
+}) {
+  final inUsd = cur == 'USD' && kurs != null && kurs.isFinite && kurs > 0;
   final cols = <TblCol>[
     TblCol(
       72,
@@ -235,7 +262,10 @@ List<TblCol> matrixCols(MatrixResult m, double bal, Palette p) {
                 '${jsNum(pc).replaceFirst('.', ',')}%',
                 style: _mono(11, FontWeight.w600, me ? p.gold : p.muted),
               ),
-              Text(idr(bal * pc / 100), style: _lbl(9, FontWeight.w400, p.dim)),
+              Text(
+                inUsd ? usd(bal * pc / 100 / kurs) : idr(bal * pc / 100),
+                style: _lbl(9, FontWeight.w400, p.dim),
+              ),
             ],
           ),
           right: true,

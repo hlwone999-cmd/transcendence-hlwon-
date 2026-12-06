@@ -194,4 +194,50 @@ void main() {
     expect(find.textContaining('Terbaca: Rp'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
   });
+
+  testWidgets('Tabel Rekomendasi Lot & Setup Pilihan ikut mata uang modal', (
+    tester,
+  ) async {
+    // $500 x 18.000 = Rp9.000.000; risk 2% = $10 -> lot 0.01: SL 100 pips,
+    // risiko $10,00 (Rp180.000), target 1:2 $20,00 (Rp360.000).
+    await _pumpApp(tester, {
+      'lotxau2': jsonEncode({
+        'balanceUsd': '500',
+        'balCur': 'USD',
+        'kurs': '18.000',
+        'risk': '2',
+        'ratio': '2',
+        'plan': '25',
+      }),
+    });
+    Future<void> openMatrix() async {
+      await tester.tap(find.byTooltip('Matrix Risiko'));
+      await tester.pump(const Duration(milliseconds: 200)); // debounce tabel
+      await tester.pump();
+    }
+
+    await openMatrix();
+    expect(find.text('RISIKO (USD)'), findsOneWidget);
+    expect(find.text('TARGET (USD)'), findsOneWidget);
+    expect(find.text('RISIKO (RP)'), findsNothing);
+    expect(find.text('10,00'), findsWidgets);
+    expect(find.text('20,00'), findsWidgets);
+    expect(find.text('180.000'), findsNothing);
+    expect(find.text('SETUP PILIHAN · AKUN \$500,00'), findsOneWidget);
+
+    // Ganti modal ke IDR -> tabel & label kembali Rupiah (cache ikut berubah).
+    await tester.tap(find.byTooltip('Kalkulator'));
+    await tester.pump();
+    await _openKursPanel(tester);
+    await _tapCur(tester, 'IDR');
+    await openMatrix();
+    expect(find.text('RISIKO (RP)'), findsOneWidget);
+    expect(find.text('TARGET (RP)'), findsOneWidget);
+    expect(find.text('RISIKO (USD)'), findsNothing);
+    expect(find.text('180.000'), findsWidgets);
+    expect(find.text('360.000'), findsWidgets);
+    expect(find.text('10,00'), findsNothing);
+    expect(find.text('SETUP PILIHAN · AKUN Rp9,0jt'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+  });
 }

@@ -502,10 +502,14 @@ class _HomeScreenState extends State<HomeScreen> {
   // bukan setiap build — tabel 1000 baris jadi murah saat setState.
   List<MainRowSpec> _mainSpecsCache = const [];
   CalcResult? _mainSpecsSrc;
+  String? _mainSpecsCur; // mata uang tampilan ikut kunci cache
   List<MainRowSpec> _mainSpecs(CalcResult c) {
-    if (identical(_mainSpecsSrc, c)) return _mainSpecsCache;
+    if (identical(_mainSpecsSrc, c) && _mainSpecsCur == balCur) {
+      return _mainSpecsCache;
+    }
     _mainSpecsSrc = c;
-    return _mainSpecsCache = mainRowSpecs(c);
+    _mainSpecsCur = balCur;
+    return _mainSpecsCache = mainRowSpecs(c, cur: balCur);
   }
 
   List<MatrixRowSpec> _matrixSpecsCache = const [];
@@ -625,11 +629,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _exportCsv() async {
     if (tCalc == null || tCalc!.rows.isEmpty) return;
-    final buf = StringBuffer('Lot,SL Pips,TP Pips,Risk (IDR),Target (IDR)');
+    // Kolom uang mengikuti mata uang input modal (sama seperti tabel).
+    final inUsd = balCur == 'USD';
+    final buf = StringBuffer(
+      inUsd
+          ? 'Lot,SL Pips,TP Pips,Risk (USD),Target (USD)'
+          : 'Lot,SL Pips,TP Pips,Risk (IDR),Target (IDR)',
+    );
     for (final r in tCalc!.rows) {
-      buf.write(
-        '\n${lotTxt(r.lot)},${jsNum(r.sl)},${jsNum(r.tp)},${r.r},${r.t}',
-      );
+      final rk = inUsd ? rowRiskUsd(r).toStringAsFixed(2) : '${r.r}';
+      final tg = inUsd ? rowTargetUsd(r).toStringAsFixed(2) : '${r.t}';
+      buf.write('\n${lotTxt(r.lot)},${jsNum(r.sl)},${jsNum(r.tp)},$rk,$tg');
     }
     final dir = await getTemporaryDirectory();
     final f = File(
@@ -670,6 +680,16 @@ class _HomeScreenState extends State<HomeScreen> {
     return 'Terbaca: ${usd(u)} ≈ ${okIdr ? idr(b0) : '–'} '
         '(kurs ${idr(ks)})'
         '${okIdr && b0 < 100000 ? ' — pastikan nominalnya benar' : ''}';
+  }
+
+  /// Modal akun untuk label ringkas, mengikuti mata uang input modal.
+  String _akunLabel(double? b0) {
+    if (b0 == null || !b0.isFinite) return '–';
+    if (balCur == 'USD') {
+      final ks = numMoney(kurs.text);
+      if (ks != null && ks.isFinite && ks > 0) return usd(b0 / ks);
+    }
+    return shortIdr(b0);
   }
 
   bool _balanceHintBad(double? b0) {
@@ -1664,7 +1684,7 @@ class _HomeScreenState extends State<HomeScreen> {
           )
         : StickyTable(
             key: const Key('mainTable'),
-            cols: mainCols(p),
+            cols: mainCols(p, cur: balCur),
             rowCount: tCalc!.rows.length,
             cellBuilder: mainCellBuilder(_mainSpecs(tCalc!), p),
             pickRow: tCalc!.pick,
@@ -1678,7 +1698,13 @@ class _HomeScreenState extends State<HomeScreen> {
           )
         : StickyTable(
             key: const Key('matrixTable'),
-            cols: matrixCols(tMatrix!, b0 ?? 0, p),
+            cols: matrixCols(
+              tMatrix!,
+              b0 ?? 0,
+              p,
+              cur: balCur,
+              kurs: numMoney(kurs.text),
+            ),
             rowCount: kLots.length,
             cellBuilder: matrixCellBuilder(_matrixSpecs(tMatrix!), p),
             pickRow: null,
@@ -1853,7 +1879,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: HeroChip(
-                        'SETUP PILIHAN · AKUN ${b0 != null ? shortIdr(b0) : '–'}',
+                        'SETUP PILIHAN · AKUN ${_akunLabel(b0)}',
                         icon: Icons.verified_outlined,
                       ),
                     ),
